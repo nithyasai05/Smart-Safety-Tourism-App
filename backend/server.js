@@ -26,12 +26,13 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 // Allow configured deployments and local preview/dev servers on any port.
-const allowedOrigins = (
-  process.env.FRONTEND_ORIGIN
+const allowedOrigins = [
+  "https://sweet-stroopwafel-0adab3.netlify.app",
+  ...(process.env.FRONTEND_ORIGIN
     ?.split(",")
     .map((origin) => origin.trim())
-    .filter(Boolean) || []
-);
+    .filter(Boolean) || []),
+];
 
 const isLocalOrigin = (origin) => {
   try {
