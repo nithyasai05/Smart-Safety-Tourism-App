@@ -57,6 +57,7 @@ import {
 } from "@mui/icons-material";
 import { io, Socket } from "socket.io-client";
 import { apiService, User } from "../services/api";
+import { getGoogleMapsLink as buildGoogleMapsLink } from "../services/maps";
 import "./TouristDashboard.css";
 
 interface LocationData {
@@ -74,6 +75,14 @@ interface AlertHistory {
   timestamp: string;
   status: string;
 }
+
+const getAssignedGuideId = (userData?: User | null): string | null => {
+  if (!userData) return null;
+  const rawAssignedGuide =
+    userData.assignedGuide ||
+    (userData as User & { assignedGuideId?: string | number }).assignedGuideId;
+  return rawAssignedGuide == null ? null : String(rawAssignedGuide);
+};
 
 const TouristDashboard: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
@@ -258,12 +267,20 @@ const TouristDashboard: React.FC = () => {
 
       const response = await apiService.getProfile();
       if (response.success && response.user) {
-        setUser(response.user);
-        localStorage.setItem("touristUser", JSON.stringify(response.user));
+        const normalizedUser: User = {
+          ...response.user,
+          assignedGuide:
+            response.user.assignedGuide ||
+            (response.user as User & { assignedGuideId?: string | number })
+              .assignedGuideId,
+        };
+
+        setUser(normalizedUser);
+        localStorage.setItem("touristUser", JSON.stringify(normalizedUser));
         // Reset assigned guide state
         setAssignedGuide(null);
         // Load guides after user data is loaded, passing the user data directly
-        loadAvailableGuides(response.user);
+        loadAvailableGuides(normalizedUser);
       } else {
         console.error("❌ Failed to load user profile:", response);
       }
@@ -285,14 +302,16 @@ const TouristDashboard: React.FC = () => {
         setAvailableGuides(response.guides);
         // Check if user already has an assigned guide
 
-        if (currentUser?.assignedGuide) {
+        const assignedGuideId = getAssignedGuideId(currentUser);
+
+        if (assignedGuideId) {
           const guide = response.guides.find(
-            (g) => String(g.id || g._id) === String(currentUser.assignedGuide),
+            (g) => String(g.id || g._id) === assignedGuideId,
           );
 
           response.guides.forEach((g) => {
             console.log(
-              `  Guide ${g.name}: id=${g.id} (type: ${typeof g.id}), _id=${g._id} (type: ${typeof g._id}), assignedGuide=${currentUser.assignedGuide} (type: ${typeof currentUser.assignedGuide}), match=${String(g.id || g._id) === String(currentUser.assignedGuide)}`,
+              `  Guide ${g.name}: id=${g.id} (type: ${typeof g.id}), _id=${g._id} (type: ${typeof g._id}), assignedGuideId=${assignedGuideId}, match=${String(g.id || g._id) === assignedGuideId}`,
             );
           });
 
@@ -417,7 +436,9 @@ const TouristDashboard: React.FC = () => {
 
   const initializeSocket = () => {
     const backendUrl =
-      process.env.REACT_APP_BACKEND_URL || "http://localhost:5000";
+      process.env.REACT_APP_BACKEND_URL ||
+      // "https://smart-safety-tourism.onrender.com";
+      "http://localhost:5000";
     const token = localStorage.getItem("touristToken");
 
     const socket = io(backendUrl, { transports: ["websocket", "polling"] });
@@ -665,8 +686,7 @@ const TouristDashboard: React.FC = () => {
 
   const getGoogleMapsLink = () => {
     if (!currentLocation) return "#";
-    const { latitude, longitude } = currentLocation;
-    return `https://www.google.com/maps?q=${latitude},${longitude}`;
+    return buildGoogleMapsLink(currentLocation);
   };
 
   // Location Permission Dialog

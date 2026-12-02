@@ -87,7 +87,7 @@ router.post(
 
       try {
         // Try MongoDB
-        existingUser = await User.findOne({ email });
+        existingUser = await User.findOne({ where: { email } });
       } catch (mongoError) {
         console.log("📊 MongoDB not available, using in-memory store for demo");
         useMemoryStore = true;
@@ -154,10 +154,13 @@ router.post(
           };
           // Update user with blockchain data
           if (!useMemoryStore) {
-            await User.findByIdAndUpdate(savedUser._id, {
-              blockchainTokenId: mintResult.tokenId,
-              blockchainTxHash: mintResult.txHash,
-            });
+            await User.update(
+              {
+                blockchainTokenId: mintResult.tokenId,
+                blockchainTxHash: mintResult.txHash,
+              },
+              { where: { id: savedUser.id } },
+            );
           }
         }
       } catch (blockchainError) {
@@ -228,7 +231,7 @@ router.post(
       // Try to find user (MongoDB or memory store)
       let user;
       try {
-        user = await User.findOne({ email });
+        user = await User.findOne({ where: { email } });
       } catch (mongoError) {
         console.log("📊 Using in-memory store for login");
         useMemoryStore = true;
@@ -318,7 +321,9 @@ router.get("/me", async (req, res) => {
 
     // Verify token
     const decoded = jwt.verify(token, JWT_SECRET);
-    const user = await User.findById(decoded.userId).select("-password");
+    const user = await User.findByPk(decoded.userId, {
+      attributes: { exclude: ["password"] },
+    });
 
     if (!user) {
       return res.status(401).json({
@@ -327,9 +332,15 @@ router.get("/me", async (req, res) => {
       });
     }
 
+    const plainUser = user.toJSON ? user.toJSON() : user;
+
     res.json({
       success: true,
-      user,
+      user: {
+        ...plainUser,
+        assignedGuide:
+          plainUser.assignedGuide || plainUser.assignedGuideId || null,
+      },
     });
   } catch (error) {
     console.error("Auth verification error:", error);
@@ -350,7 +361,9 @@ router.get("/users", async (req, res) => {
     if (useMemoryStore) {
       users = memoryStore.getAllUsers();
     } else {
-      users = await User.find({}).select("-password");
+      users = await User.findAll({
+        attributes: { exclude: ["password"] },
+      });
     }
 
     res.json({
@@ -385,14 +398,14 @@ router.delete("/users/:id", async (req, res) => {
   try {
     let deleted;
     try {
-      deleted = await User.findByIdAndDelete(id);
+      deleted = await User.destroy({ where: { id } });
     } catch (mongoError) {
       console.log("📊 MongoDB not available, using in-memory store for delete");
       useMemoryStore = true;
       deleted = await memoryStore.deleteById(id);
     }
 
-    if (!deleted) {
+    if (useMemoryStore ? !deleted : deleted === 0) {
       return res
         .status(404)
         .json({ success: false, message: "User not found" });
@@ -419,17 +432,17 @@ router.get("/guides", auth, async (req, res) => {
         .getAllUsers()
         .filter((user) => user.role && user.role.toLowerCase() === "admin");
     } else {
-      guides = await User.find({
-        role: "admin",
-      }).select("-password");
+      guides = await User.findAll({
+        where: { role: "admin" },
+        attributes: { exclude: ["password"] },
+      });
     }
 
     res.json({
       success: true,
       count: guides.length,
       guides: guides.map((guide) => ({
-        id: guide.id || guide._id,
-        _id: guide._id,
+        id: guide.id,
         name: guide.name,
         email: guide.email,
         phone: guide.phone,
@@ -467,7 +480,7 @@ router.post("/assign-guide", auth, async (req, res) => {
     if (useMemoryStore) {
       guide = memoryStore.findById(guideId);
     } else {
-      guide = await User.findById(guideId);
+      guide = await User.findByPk(guideId);
     }
 
     if (!guide || guide.role === "tourist") {
@@ -489,12 +502,12 @@ router.post("/assign-guide", auth, async (req, res) => {
         });
       }
     } else {
-      const updated = await User.findByIdAndUpdate(
-        touristId,
-        { assignedGuide: guideId },
-        { new: true },
+      const updated = await User.update(
+        { assignedGuideId: guideId },
+        { where: { id: touristId } },
       );
-      if (!updated) {
+      if (updated[0] === 0) {
+        // Sequelize update returns [affectedRows]
         return res.status(404).json({
           success: false,
           message: "Tourist not found",
@@ -521,7 +534,7 @@ router.post("/assign-guide", auth, async (req, res) => {
       if (useMemoryStore) {
         tourist = memoryStore.findById(touristId);
       } else {
-        tourist = await User.findById(touristId);
+        tourist = await User.findByPk(touristId);
       }
 
       if (tourist) {
@@ -562,10 +575,10 @@ router.get("/my-tourists", auth, async (req, res) => {
           (user) => user.assignedGuide === guideId && user.role === "tourist",
         );
     } else {
-      tourists = await User.find({
-        assignedGuide: guideId,
-        role: "tourist",
-      }).select("-password");
+      tourists = await User.findAll({
+        where: { assignedGuideId: guideId, role: "tourist" },
+        attributes: { exclude: ["password"] },
+      });
     }
 
     res.json({
@@ -581,7 +594,7 @@ router.get("/my-tourists", auth, async (req, res) => {
         lastLocation: tourist.lastLocation,
         lastLocationUpdateTime: tourist.lastLocationUpdateTime,
         createdAt: tourist.createdAt,
-        assignedGuide: tourist.assignedGuide,
+        assignedGuide: tourist.assignedGuideId || tourist.assignedGuide,
       })),
     });
   } catch (error) {

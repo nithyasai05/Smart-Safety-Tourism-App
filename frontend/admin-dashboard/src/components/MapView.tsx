@@ -19,6 +19,11 @@ import {
   useJsApiLoader,
 } from "@react-google-maps/api";
 import { io, Socket } from "socket.io-client";
+import {
+  GOOGLE_MAPS_API_KEY,
+  GOOGLE_MAPS_AUTH_FAILURE_EVENT,
+  getOpenStreetMapEmbedUrl,
+} from "../services/maps";
 
 const containerStyle = {
   width: "100%",
@@ -32,19 +37,38 @@ const MapView: React.FC = () => {
   const [radius, setRadius] = useState<number>(200); // meters
   const [geofenceEnabled, setGeofenceEnabled] = useState<boolean>(true);
   const [geoError, setGeoError] = useState<string | null>(null);
+  const [googleMapsAuthFailed, setGoogleMapsAuthFailed] = useState(false);
+  const [useOpenStreetMap, setUseOpenStreetMap] = useState(false);
+  const [selectedLocation, setSelectedLocation] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
   const [userLocations, setUserLocations] = useState<any[]>([]);
   const socketRef = useRef<Socket | null>(null);
   const mapRef = useRef<any>(null);
   const geofenceCircleRef = useRef<any>(null);
 
-  // Use the provided API key directly (replace or set via env in production)
-  const apiKey =
-    process.env.REACT_APP_GOOGLE_MAPS_API_KEY ||
-    "AIzaSyBIiaSuuixOg2MP0EMyQyr_LIH1zQrbCFU";
-
   const { isLoaded, loadError } = useJsApiLoader({
-    googleMapsApiKey: apiKey,
+    googleMapsApiKey: GOOGLE_MAPS_API_KEY,
   });
+  const showOpenStreetMap =
+    useOpenStreetMap ||
+    !GOOGLE_MAPS_API_KEY ||
+    Boolean(loadError) ||
+    googleMapsAuthFailed;
+
+  useEffect(() => {
+    const handleGoogleMapsAuthFailure = () => setGoogleMapsAuthFailed(true);
+    window.addEventListener(
+      GOOGLE_MAPS_AUTH_FAILURE_EVENT,
+      handleGoogleMapsAuthFailure,
+    );
+    return () =>
+      window.removeEventListener(
+        GOOGLE_MAPS_AUTH_FAILURE_EVENT,
+        handleGoogleMapsAuthFailure,
+      );
+  }, []);
 
   useEffect(() => {
     if (!navigator.geolocation) {
@@ -109,7 +133,9 @@ const MapView: React.FC = () => {
   // Socket.io: connect as admin and receive user location updates
   useEffect(() => {
     const backendUrl =
-      process.env.REACT_APP_BACKEND_URL || "http://localhost:5000";
+      process.env.REACT_APP_BACKEND_URL ||
+      // "https://smart-safety-tourism.onrender.com";
+      "http://localhost:5000";
     const token = localStorage.getItem("adminToken");
 
     const socket = io(backendUrl, { transports: ["websocket", "polling"] });
@@ -206,9 +232,13 @@ const MapView: React.FC = () => {
     };
   };
 
-  if (loadError) {
-    return <div>Map failed to load</div>;
-  }
+  const firstUserLocation = userLocations.find(
+    (location) =>
+      Number.isFinite(location.lat) && Number.isFinite(location.lng),
+  );
+  const mapCenter = selectedLocation || position || (firstUserLocation
+    ? { lat: firstUserLocation.lat, lng: firstUserLocation.lng }
+    : null);
 
   return (
     <Box>
@@ -228,66 +258,92 @@ const MapView: React.FC = () => {
               : "Fetching location..."}
           </Typography>
         </Box>
-        <Box sx={{ width: 280 }}>
-          <Typography variant="caption">Geofence radius: {radius} m</Typography>
-          <Slider
-            value={radius}
-            onChange={(_, v) => setRadius(typeof v === "number" ? v : v[0])}
-            min={50}
-            max={2000}
-            step={10}
-            aria-label="Geofence radius"
-          />
-        </Box>
-        <Button
-          variant="contained"
-          color={geofenceEnabled ? "error" : "primary"}
-          onClick={() => setGeofenceEnabled(!geofenceEnabled)}
-          className="geofence-toggle-btn"
-        >
-          {geofenceEnabled ? "Disable Geofence" : "Enable Geofence"}
-        </Button>
+        {showOpenStreetMap ? (
+          <Typography variant="body2" color="warning.main" role="status">
+          </Typography>
+        ) : (
+          <>
+            <Box sx={{ width: 280 }}>
+              <Typography variant="caption">
+                Geofence radius: {radius} m
+              </Typography>
+              <Slider
+                value={radius}
+                onChange={(_, v) =>
+                  setRadius(typeof v === "number" ? v : v[0])
+                }
+                min={50}
+                max={2000}
+                step={10}
+                aria-label="Geofence radius"
+              />
+            </Box>
+            <Button
+              variant="contained"
+              color={geofenceEnabled ? "error" : "primary"}
+              onClick={() => setGeofenceEnabled(!geofenceEnabled)}
+              className="geofence-toggle-btn"
+            >
+              {geofenceEnabled ? "Disable Geofence" : "Enable Geofence"}
+            </Button>
+            <Button
+              variant="outlined"
+              onClick={() => setUseOpenStreetMap(true)}
+            >
+              Switch to OpenStreetMap
+            </Button>
+          </>
+        )}
       </Box>
 
       <Box
         sx={{ border: "1px solid #ddd", borderRadius: 1, overflow: "hidden" }}
       >
-        {isLoaded && position ? (
+        {mapCenter && (showOpenStreetMap || isLoaded) ? (
           <Box sx={{ display: "flex", gap: 2 }}>
             <Box sx={{ flex: 1 }}>
-              <GoogleMap
-                mapContainerStyle={containerStyle}
-                center={position}
-                zoom={15}
-                onLoad={(map) => {
-                  mapRef.current = map;
-                }}
-              >
-                {/* Admin's own position */}
-                <Marker position={position} title="You (admin)" />
+              {showOpenStreetMap ? (
+                <iframe
+                  title="Location map fallback"
+                  src={getOpenStreetMapEmbedUrl({
+                    latitude: mapCenter.lat,
+                    longitude: mapCenter.lng,
+                  })}
+                  width="100%"
+                  height={containerStyle.height}
+                  style={{ border: 0, display: "block" }}
+                  loading="lazy"
+                />
+              ) : (
+                <GoogleMap
+                  mapContainerStyle={containerStyle}
+                  center={mapCenter}
+                  zoom={15}
+                  onLoad={(map) => {
+                    mapRef.current = map;
+                  }}
+                >
+                  {position && <Marker position={position} title="You (admin)" />}
 
-                {/* Other users' locations */}
-                {userLocations.map((u) =>
-                  u.lat != null && u.lng != null ? (
-                    <Marker
-                      key={String(u.userId) + String(u.timestamp)}
-                      position={{ lat: u.lat, lng: u.lng }}
-                      title={`${u.digitalId} • ${new Date(u.timestamp).toLocaleString()}`}
-                      label={{
-                        text: String(u.digitalId),
-                        fontSize: "10px",
-                        color: "#fff",
-                      }}
-                      // Slightly different icon color via SVG data URL
-                      icon={{
-                        url: `data:image/svg+xml;utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#1976d2"/></svg>`)}`,
-                      }}
-                    />
-                  ) : null,
-                )}
-
-                {/* Geofence circle is managed by useEffect */}
-              </GoogleMap>
+                  {userLocations.map((u) =>
+                    u.lat != null && u.lng != null ? (
+                      <Marker
+                        key={String(u.userId) + String(u.timestamp)}
+                        position={{ lat: u.lat, lng: u.lng }}
+                        title={`${u.digitalId} • ${new Date(u.timestamp).toLocaleString()}`}
+                        label={{
+                          text: String(u.digitalId),
+                          fontSize: "10px",
+                          color: "#fff",
+                        }}
+                        icon={{
+                          url: `data:image/svg+xml;utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#1976d2"/></svg>`)}`,
+                        }}
+                      />
+                    ) : null,
+                  )}
+                </GoogleMap>
+              )}
             </Box>
 
             <Box sx={{ width: 280, p: 1 }}>
@@ -305,11 +361,13 @@ const MapView: React.FC = () => {
                   <ListItem key={String(u.userId)} disablePadding>
                     <ListItemButton
                       onClick={() => {
-                        if (u.lat != null && u.lng != null && mapRef.current) {
-                          mapRef.current.panTo({ lat: u.lat, lng: u.lng });
-                          try {
+                        if (Number.isFinite(u.lat) && Number.isFinite(u.lng)) {
+                          const location = { lat: u.lat, lng: u.lng };
+                          setSelectedLocation(location);
+                          if (mapRef.current) {
+                            mapRef.current.panTo(location);
                             mapRef.current.setZoom(16);
-                          } catch (e) {}
+                          }
                         }
                       }}
                     >

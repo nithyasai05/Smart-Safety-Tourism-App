@@ -121,7 +121,7 @@ router.get("/verify/generate-qr/:digitalId", auth, async (req, res) => {
     const { digitalId } = req.params;
 
     // Find user
-    const user = await User.findOne({ digitalId });
+    const user = await User.findOne({ where: { digitalId } });
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -164,7 +164,7 @@ router.get("/verify/qr-public/:digitalId", async (req, res) => {
     const { digitalId } = req.params;
 
     // Find user
-    const user = await User.findOne({ digitalId, isActive: true });
+    const user = await User.findOne({ where: { digitalId, isActive: true } });
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -269,9 +269,9 @@ router.get("/verify/stats", auth, async (req, res) => {
 
     // In a real implementation, you'd query verification logs
     const stats = {
-      totalUsers: await User.countDocuments(),
-      activeUsers: await User.countDocuments({ isActive: true }),
-      inactiveUsers: await User.countDocuments({ isActive: false }),
+      totalUsers: await User.count(),
+      activeUsers: await User.count({ where: { isActive: true } }),
+      inactiveUsers: await User.count({ where: { isActive: false } }),
       verificationsToday: 0, // Would come from verification logs
       verificationsThisWeek: 0, // Would come from verification logs
       topVerificationMethods: [

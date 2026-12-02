@@ -18,9 +18,9 @@ router.get("/alerts/stats", auth, async (req, res) => {
     }
 
     // Get all users with panic events
-    const users = await User.find({}).select(
-      "name email digitalId panicEvents",
-    );
+    const users = await User.findAll({
+      attributes: ["name", "email", "digitalId", "panicEvents"],
+    });
 
     let totalAlerts = 0;
     let activeAlerts = 0;
@@ -45,7 +45,7 @@ router.get("/alerts/stats", auth, async (req, res) => {
           ) {
             lastAlert = {
               alertId: event.eventId,
-              userId: user._id.toString(),
+              userId: user.id,
               digitalId: user.digitalId,
               type: event.type,
               emergencyType: event.type,
@@ -97,9 +97,9 @@ router.get("/alerts/emergency", auth, async (req, res) => {
     }
 
     // Get all users with active panic events
-    const users = await User.find({}).select(
-      "name email digitalId panicEvents",
-    );
+    const users = await User.findAll({
+      attributes: ["name", "email", "digitalId", "panicEvents"],
+    });
 
     const emergencyAlerts = [];
 
@@ -109,7 +109,7 @@ router.get("/alerts/emergency", auth, async (req, res) => {
           if (event.status === "ACTIVE") {
             emergencyAlerts.push({
               alertId: event.eventId,
-              userId: user._id.toString(),
+              userId: user.id,
               digitalId: user.digitalId,
               type: event.type,
               emergencyType: event.type,

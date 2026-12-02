@@ -30,6 +30,7 @@
   "scripts": {
     "start": "react-scripts start",
     "build": "react-scripts build",
+    "preview": "npx serve -s build -l 4173",
     "test": "react-scripts test",
     "eject": "react-scripts eject"
   },

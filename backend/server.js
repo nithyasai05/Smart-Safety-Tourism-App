@@ -25,6 +25,40 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Allow configured deployments and local preview/dev servers on any port.
+const allowedOrigins = (
+  process.env.FRONTEND_ORIGIN
+    ?.split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean) || []
+);
+
+const isLocalOrigin = (origin) => {
+  try {
+    const url = new URL(origin);
+    return (
+      ["localhost", "127.0.0.1", "::1"].includes(url.hostname) ||
+      (process.env.NODE_ENV !== "production" &&
+        /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url.hostname))
+    );
+  } catch {
+    return false;
+  }
+};
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true); // allow tools/curl
+      return allowedOrigins.includes(origin) || isLocalOrigin(origin)
+        ? callback(null, true)
+        : callback(new Error(`Origin ${origin} not allowed by CORS`));
+    },
+    credentials: true,
+    optionsSuccessStatus: 200,
+  }),
+);
+
 // Create HTTP server for Socket.IO
 const server = createServer(app);
 
@@ -33,9 +67,6 @@ const socketHandler = new SocketHandler(server);
 
 // Make the socket handler available to express routes (so routes can broadcast events)
 app.locals.socketHandler = socketHandler;
-
-// Connect to database
-connectDB();
 
 // Middleware - Configure helmet to allow Socket.IO CDN
 app.use(
@@ -53,6 +84,10 @@ app.use(
         imgSrc: ["'self'", "data:", "https:"],
         connectSrc: [
           "'self'",
+          "http://localhost:*",
+          "ws://localhost:*",
+          "http://127.0.0.1:*",
+          "ws://127.0.0.1:*",
           "ws://10.5.120.254:5000",
           "wss://10.5.120.254:5000",
           "http://10.5.120.254:5000",
@@ -61,7 +96,6 @@ app.use(
     },
   }),
 );
-app.use(cors());
 app.use(morgan("combined"));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -177,11 +211,23 @@ app.use("*", (req, res) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`🚀 Server with Socket.IO running on port ${PORT}`);
-  console.log(`📱 Smart Tourist Safety System API`);
-  console.log(`🌐 http://localhost:${PORT}`);
-  console.log(`🔌 WebSocket server ready for real-time connections`);
-});
+const startServer = async () => {
+  try {
+    await connectDB();
+  } catch (error) {
+    console.error("❌ Database initialization failed:", error);
+    process.exitCode = 1;
+    return;
+  }
+
+  server.listen(PORT, () => {
+    console.log(`🚀 Server with Socket.IO running on port ${PORT}`);
+    console.log(`📱 Smart Tourist Safety System API`);
+    console.log(`🌐 http://localhost:${PORT}`);
+    console.log(`🔌 WebSocket server ready for real-time connections`);
+  });
+};
+
+startServer();
 
 export default app;

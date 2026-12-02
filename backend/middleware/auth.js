@@ -44,9 +44,9 @@ const auth = async (req, res, next) => {
     });
 
     // Find user by ID from token - check MongoDB first, then memory store
-    let user = await User.findById(decoded.id || decoded.userId).select(
-      "-password",
-    );
+    let user = await User.findByPk(decoded.id || decoded.userId, {
+      attributes: { exclude: ["password"] },
+    });
 
     // If not found in MongoDB, check memory store (for demo mode)
     if (!user) {
@@ -123,9 +123,9 @@ const optionalAuth = async (req, res, next) => {
     const JWT_SECRET = process.env.JWT_SECRET || "test-secret";
     const decoded = jwt.verify(token, JWT_SECRET);
 
-    const user = await User.findById(decoded.id || decoded.userId).select(
-      "-password",
-    );
+    const user = await User.findByPk(decoded.id || decoded.userId, {
+      attributes: { exclude: ["password"] },
+    });
 
     // If not found in MongoDB, check memory store (for demo mode)
     let foundUser = user;

@@ -128,26 +128,6 @@ const Dashboard: React.FC = () => {
     };
   }, []);
 
-  // Cleanup old online users (remove users inactive for more than 5 minutes)
-  useEffect(() => {
-    const cleanup = () => {
-      const now = Date.now();
-      const timeout = 5 * 60 * 1000; // 5 minutes
-      setOnlineUsers((prev) => {
-        const newMap = new Map();
-        prev.forEach((timestamp, userId) => {
-          if (now - timestamp < timeout) {
-            newMap.set(userId, timestamp);
-          }
-        });
-        return newMap;
-      });
-    };
-
-    const interval = setInterval(cleanup, 60000); // Check every minute
-    return () => clearInterval(interval);
-  }, []);
-
   const fetchUsers = async () => {
     try {
       setLoading(true);
@@ -266,7 +246,10 @@ const Dashboard: React.FC = () => {
   };
 
   const initializeSocket = () => {
-    const backendUrl = "http://localhost:5000";
+    const backendUrl =
+      process.env.REACT_APP_BACKEND_URL ||
+      // "https://smart-safety-tourism.onrender.com";
+      "http://localhost:5000";
     const token = localStorage.getItem("adminToken");
 
     if (!token) return;
@@ -281,6 +264,7 @@ const Dashboard: React.FC = () => {
 
     socket.on("authenticated", () => {
       console.log("Admin socket authenticated");
+      socket.emit("get_online_users");
     });
 
     socket.on("tourist_assigned", (data: any) => {
@@ -307,15 +291,33 @@ const Dashboard: React.FC = () => {
 
     socket.on("user_stats", (data: any) => {
       console.log("User stats update:", data);
-      // Update online users set based on connected users
-      // Note: The backend sends onlineTourists count, but we need individual user IDs
-      // For now, we'll track online status when we receive location updates or other events
+      if (Array.isArray(data?.onlineTouristIds)) {
+        const now = Date.now();
+        const nextMap = new Map<string, number>();
+        data.onlineTouristIds.forEach((id: string | number) => {
+          nextMap.set(String(id), now);
+        });
+        setOnlineUsers(nextMap);
+      }
+    });
+
+    socket.on("online_users", (data: any[]) => {
+      if (!Array.isArray(data)) return;
+
+      const now = Date.now();
+      const nextMap = new Map<string, number>();
+      data
+        .filter((u) => u?.userType === "tourist")
+        .forEach((u) => nextMap.set(String(u.userId), now));
+      setOnlineUsers(nextMap);
     });
 
     socket.on("location_update", (data: any) => {
       console.log("Location update received:", data);
       // Mark user as online when we receive location updates
-      setOnlineUsers((prev) => new Map(prev).set(data.userId, Date.now()));
+      setOnlineUsers((prev) =>
+        new Map(prev).set(String(data.userId), Date.now()),
+      );
     });
   };
 
@@ -849,7 +851,7 @@ const Dashboard: React.FC = () => {
                                 <div className="user-cell">
                                   <div className="user-avatar">
                                     {user.name[0].toUpperCase()}
-                                    {onlineUsers.has(user.id) && (
+                                    {onlineUsers.has(String(user.id)) && (
                                       <span className="online-indicator"></span>
                                     )}
                                   </div>

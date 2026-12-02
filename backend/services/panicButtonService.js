@@ -29,7 +29,7 @@ class PanicButtonService {
     message = "",
   ) {
     try {
-      const user = await User.findById(userId);
+      const user = await User.findByPk(userId);
       if (!user) {
         return { success: false, error: "User not found" };
       }

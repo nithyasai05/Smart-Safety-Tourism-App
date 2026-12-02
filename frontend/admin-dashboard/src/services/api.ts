@@ -1,6 +1,9 @@
 import axios from "axios";
 
-const BASE_URL = "http://localhost:5000/api";
+const BASE_URL =
+  process.env.REACT_APP_API_URL ||
+  // "https://smart-safety-tourism.onrender.com/api";
+  "http://localhost:5000/api";
 
 // Create axios instance
 const apiClient = axios.create({
@@ -69,7 +72,7 @@ apiClient.interceptors.response.use(
 );
 
 export interface User {
-  id: string;
+  id: string | number;
   _id?: string;
   name: string;
   email: string;
@@ -77,7 +80,8 @@ export interface User {
   role: string;
   digitalId: string;
   createdAt: string;
-  assignedGuide?: string; // ID of assigned guide/admin
+  assignedGuide?: string | number; // ID of assigned guide/admin
+  assignedGuideId?: string | number; // DB field returned by /auth/me
   blockchainTokenId?: number;
   blockchainTxHash?: string;
   blockchainContractAddress?: string;

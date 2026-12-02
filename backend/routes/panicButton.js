@@ -378,7 +378,7 @@ router.get("/panic/user-settings/:userId", auth, async (req, res) => {
     }
 
     // Verify target user exists
-    const targetUser = await User.findById(userId);
+    const targetUser = await User.findByPk(userId);
     if (!targetUser) {
       return res.status(404).json({
         success: false,
@@ -419,7 +419,7 @@ router.post("/panic/user-settings/:userId", auth, async (req, res) => {
     }
 
     // Verify target user exists
-    const targetUser = await User.findById(userId);
+    const targetUser = await User.findByPk(userId);
     if (!targetUser) {
       return res.status(404).json({
         success: false,

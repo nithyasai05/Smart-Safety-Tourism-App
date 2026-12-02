@@ -11,6 +11,9 @@ const {
   DB_HOST,
   DB_PORT,
   DB_SSL_REQUIRED = "true",
+  NODE_ENV,
+  ALLOW_DB_SYNC = "false",
+  FORCE_LOCAL_DB,
 } = process.env;
 
 const sequelize = new Sequelize(
@@ -18,7 +21,12 @@ const sequelize = new Sequelize(
   DB_USER || "root",
   MYSQL_PASSWORD || "",
   {
-    host: DB_HOST || "localhost",
+    // Default to localhost for demo/safe server runs.
+    // Example (commented production URL): // DB_HOST="prod.db.example.com"
+    host:
+      FORCE_LOCAL_DB === "true" || NODE_ENV === "production"
+        ? "localhost"
+        : DB_HOST || "localhost",
     port: DB_PORT ? Number(DB_PORT) : 3306,
     dialect: "mysql",
     logging: false,
@@ -27,7 +35,7 @@ const sequelize = new Sequelize(
         ? {
             ssl: {
               require: true,
-              rejectUnauthorized: false, // For Aiven Cloud, adjust if certs are provided
+              rejectUnauthorized: false,
             },
           }
         : {},
@@ -35,18 +43,18 @@ const sequelize = new Sequelize(
 );
 
 const connectDB = async () => {
-  try {
-    await sequelize.authenticate();
-    console.log("📊 MySQL Connected");
+  await sequelize.authenticate();
+  console.log("📊 MySQL Connected");
 
-    // Sync models to create tables without dropping data
-    await sequelize.sync({ alter: true });
-    console.log("📊 Database synchronized");
-  } catch (error) {
-    console.error("❌ MySQL connection failed:", error.message);
-    // For demo purposes, continue without database
-    console.log("⚠️  Continuing without database connection...");
-  }
+  // Create missing tables by default without altering existing schemas.
+  await sequelize.sync(
+    ALLOW_DB_SYNC === "true" ? { alter: true } : {},
+  );
+  console.log(
+    ALLOW_DB_SYNC === "true"
+      ? "📊 Database synchronized with schema alterations"
+      : "📊 Missing database tables created",
+  );
 };
 
 export default connectDB;

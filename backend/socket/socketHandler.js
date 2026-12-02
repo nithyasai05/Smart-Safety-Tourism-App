@@ -26,6 +26,21 @@ class SocketHandler {
     this.setupSocketHandlers();
   }
 
+  getOnlineTouristIds() {
+    return Array.from(this.connectedUsers.entries())
+      .filter(([, userData]) => userData.userType === "tourist")
+      .map(([userId]) => String(userId));
+  }
+
+  emitUserStats() {
+    const onlineTouristIds = this.getOnlineTouristIds();
+    this.broadcastToAdmins("user_stats", {
+      totalConnected: this.connectedUsers.size,
+      onlineTourists: onlineTouristIds.length,
+      onlineTouristIds,
+    });
+  }
+
   setupSocketHandlers() {
     this.io.on("connection", (socket) => {
       console.log(`Socket connected: ${socket.id}`);
@@ -62,10 +77,7 @@ class SocketHandler {
                   });
                   return;
                 }
-                socket.userId =
-                  foundUser.id ||
-                  foundUser._id ||
-                  String(foundUser.id || foundUser._id);
+                socket.userId = String(foundUser.id || foundUser._id);
                 socket.userType = userType || foundUser.role || "tourist";
                 socket.digitalId =
                   foundUser.digitalId || foundUser.digitalId || socket.userId;
@@ -84,12 +96,7 @@ class SocketHandler {
                 });
                 console.log(`Demo-token authenticated user: ${socket.userId}`);
 
-                this.broadcastToAdmins("user_stats", {
-                  totalConnected: this.connectedUsers.size,
-                  onlineTourists: Array.from(
-                    this.connectedUsers.values(),
-                  ).filter((u) => u.userType === "tourist").length,
-                });
+                this.emitUserStats();
                 return;
               }
             } catch (e) {
@@ -100,10 +107,11 @@ class SocketHandler {
           // Handle real JWT tokens
           const decoded = jwt.verify(
             token,
-            process.env.JWT_SECRET || "test-secret",
+            process.env.JWT_SECRET ||
+              "your-super-secret-jwt-key-change-in-production-please",
           );
 
-          socket.userId = decoded.userId;
+          socket.userId = String(decoded.userId);
           socket.userType = userType; // 'tourist' or 'admin'
           socket.digitalId = decoded.digitalId;
 
@@ -123,12 +131,7 @@ class SocketHandler {
           console.log(`User authenticated: ${socket.userId} (${userType})`);
 
           // Send current user count to admins
-          this.broadcastToAdmins("user_stats", {
-            totalConnected: this.connectedUsers.size,
-            onlineTourists: Array.from(this.connectedUsers.values()).filter(
-              (u) => u.userType === "tourist",
-            ).length,
-          });
+          this.emitUserStats();
         } catch (error) {
           // Only log authentication errors once per socket to avoid spam
           if (!socket._authErrorLogged) {
@@ -279,12 +282,7 @@ class SocketHandler {
           this.connectedUsers.delete(socket.userId);
 
           // Update admin dashboards
-          this.broadcastToAdmins("user_stats", {
-            totalConnected: this.connectedUsers.size,
-            onlineTourists: Array.from(this.connectedUsers.values()).filter(
-              (u) => u.userType === "tourist",
-            ).length,
-          });
+          this.emitUserStats();
 
           console.log(`User disconnected: ${socket.userId}`);
         }
@@ -310,7 +308,9 @@ class SocketHandler {
 
   // Send message to specific user
   sendToUser(userId, event, data) {
-    const userData = this.connectedUsers.get(userId);
+    const userData =
+      this.connectedUsers.get(userId) ||
+      this.connectedUsers.get(String(userId));
     if (userData) {
       this.io.to(userData.socketId).emit(event, data);
     }
